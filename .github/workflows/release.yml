@@ -23,25 +23,25 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin_ext: ""
-            features: "--features wayland"
+            features: "--features linux-defaults,wayland"
             archive: tar.gz
           - name: linux
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             bin_ext: ""
-            features: ""
+            features: "--features linux-defaults"
             archive: tar.gz
           - name: windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
             bin_ext: ".exe"
-            features: ""
+            features: "--features windows-defaults"
             archive: zip
           - name: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
             bin_ext: ""
-            features: ""
+            features: "--features macos-defaults"
             archive: tar.gz
 
     steps:
