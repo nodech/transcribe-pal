@@ -154,7 +154,6 @@ pub(crate) fn run(
 
     let session_handle = audio::Session::start(device_config, transcriber);
     let session_api = session_handle.api();
-
     session_api.play()?;
 
     let server_handle = server::APIServer::start(sock_file, session_api);

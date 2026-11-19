@@ -41,6 +41,10 @@ enum Commands {
     #[cfg(all(unix, feature = "daemon"))]
     /// Transcribe Daemon
     Daemon(commands::daemon::DaemonCommandArgs),
+
+    #[cfg(all(unix, feature = "daemon"))]
+    /// Connect to daemon
+    Client(commands::client::ClientCommandArgs),
 }
 
 fn main() {
@@ -80,6 +84,10 @@ fn main() {
         #[cfg(all(unix, feature = "daemon"))]
         Commands::Daemon(cmd_args) => {
             commands::daemon::run(cmd_args, sshutdown)
+        }
+        #[cfg(all(unix, feature = "daemon"))]
+        Commands::Client(cmd_args) => {
+            commands::client::run(cmd_args, sshutdown)
         }
     };
 
