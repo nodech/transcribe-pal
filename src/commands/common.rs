@@ -1,5 +1,13 @@
-use crate::transcribe::{
-    MAX_SPEECH_END_DELAY_MS, MIN_SPEECH_END_DELAY_MS, ModelKind,
+use std::{
+    ops::Deref,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    PROJECT_NAME,
+    transcribe::{
+        MAX_SPEECH_END_DELAY_MS, MIN_SPEECH_END_DELAY_MS, ModelKind,
+    },
 };
 use anyhow::anyhow;
 use clap::{Args, ValueEnum};
@@ -108,4 +116,35 @@ pub(super) fn init_model_store(
     Ok(ModelConfig::default()
         .with_path_opt(Some(model_store.model_path()))
         .with_kind(model_kind))
+}
+
+pub(super) struct RuntimeDir {
+    path: PathBuf,
+}
+
+impl RuntimeDir {
+    pub(super) fn new(dir: Option<PathBuf>) -> Self {
+        let final_dir = dir.unwrap_or_else(|| {
+            let mut dir =
+                dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
+            dir.push(PROJECT_NAME);
+            dir
+        });
+
+        Self { path: final_dir }
+    }
+
+    pub(super) fn daemon_sock(&self) -> PathBuf {
+        self.path.join("daemon.sock")
+    }
+
+    pub(super) fn daemon_lock(&self) -> PathBuf {
+        self.path.join("daemon.lock")
+    }
+}
+
+impl AsRef<Path> for RuntimeDir {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
 }

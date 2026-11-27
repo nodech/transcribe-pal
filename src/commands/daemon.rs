@@ -8,11 +8,11 @@ use anyhow::anyhow;
 use clap::Args;
 use tracing::{debug, instrument};
 
+use crate::audio;
 use crate::lockfile::acquire_lock_file;
-use crate::{PROJECT_NAME, audio};
 
 use crate::commands::common::{
-    CommandModelKind, MultiWriterOptions, multi_writer,
+    CommandModelKind, MultiWriterOptions, RuntimeDir, multi_writer,
 };
 
 use crate::model::{self, StoreDirectoryPath};
@@ -135,16 +135,12 @@ pub(crate) fn run(
         retry_config: audio::SessionRetryConfig::default(),
     };
 
-    let runtime_dir = sock_dir.unwrap_or_else(|| {
-        let mut dir = dirs::runtime_dir().unwrap_or_else(std::env::temp_dir);
-        dir.push(PROJECT_NAME);
-        dir
-    });
+    let runtime_dir = RuntimeDir::new(sock_dir);
 
     fs::create_dir_all(&runtime_dir)?;
 
-    let sock_file = runtime_dir.join("daemon.sock");
-    let lock_file = runtime_dir.join("daemon.lock");
+    let sock_file = runtime_dir.daemon_sock();
+    let lock_file = runtime_dir.daemon_lock();
 
     let _lock = acquire_lock_file(&lock_file)?;
 
