@@ -108,6 +108,13 @@ impl<T: AudioConsumer + Send> SessionState<T> {
     }
 }
 
+#[derive(Default, Clone, Copy)]
+enum StreamStatus {
+    #[default]
+    Paused,
+    Playing,
+}
+
 #[derive(Debug)]
 pub enum RetryStopped {
     Shutdown,
@@ -219,6 +226,7 @@ pub struct Session<T: AudioConsumer + Send> {
     lifecycle_rx: Receiver<Message>,
 
     state: SessionState<T>,
+    stream_status: StreamStatus,
 }
 
 impl<T: AudioConsumer + Send + 'static> Session<T> {
@@ -234,6 +242,7 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
             lifecycle_tx: tx.clone(),
             lifecycle_rx: rx,
             state: SessionState::NotInit { sink },
+            stream_status: StreamStatus::Paused,
         };
 
         let handle = spawn(move || {
@@ -315,9 +324,16 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
 
         self.state.initted()?;
 
-        let mut exit_err: Option<AttemptError> = None;
+        let mut exit_err: Option<AttemptError> = match self.stream_status {
+            StreamStatus::Paused => Ok(()),
+            StreamStatus::Playing => stream.play(),
+        }
+        .map_err(AttemptError::AudioDevice)
+        .err();
 
-        while let Ok(msg) = self.lifecycle_rx.recv() {
+        while exit_err.is_none()
+            && let Ok(msg) = self.lifecycle_rx.recv()
+        {
             match msg {
                 Message::Play => {
                     debug!("playing stream.");
@@ -325,14 +341,17 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                         exit_err = Some(AttemptError::AudioDevice(err));
                         break;
                     }
+
+                    self.stream_status = StreamStatus::Playing;
                 }
                 Message::Pause => {
                     debug!("pausing stream.");
                     if let Err(err) = stream.pause() {
                         exit_err = Some(AttemptError::AudioDevice(err));
-                        println!("ERR: {:?}", exit_err);
                         break;
                     }
+
+                    self.stream_status = StreamStatus::Paused;
                 }
                 Message::Shutdown => {
                     debug!("shutting down...");
