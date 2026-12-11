@@ -378,7 +378,7 @@ impl ConnectionWrite {
 
         shutdown.request_shutdown();
 
-        debug!("Connection {} write stoped", self.id);
+        debug!("Connection {} write stopped", self.id);
 
         result
     }

@@ -150,7 +150,10 @@ pub(crate) fn run(
 
     let session_handle = audio::Session::start(device_config, transcriber);
     let session_api = session_handle.api();
-    session_api.play()?;
+
+    session_api
+        .play()
+        .map_err(|e| anyhow!("Failed to start playing the stream: {:?}", e))?;
 
     let server_handle = server::APIServer::start(sock_file, session_api);
 

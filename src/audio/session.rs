@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use thiserror::Error;
-use tracing::{debug, error, instrument};
+use tracing::{debug, error, instrument, trace};
 
 use crate::shutdown::AtomicShutdown;
 
@@ -46,12 +46,20 @@ pub struct SessionConfig {
     pub audio_config: SessionAudioConfig,
 }
 
-#[derive(Debug, PartialEq)]
+type Subscriber = Box<dyn Fn(BroadcastMessage) -> bool + Send + 'static>;
+
 pub enum Message {
     Play,
     Pause,
     Shutdown,
     Error,
+    Subscribe(Subscriber),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum BroadcastMessage {
+    Playing,
+    Paused,
 }
 
 #[derive(Debug, Error)]
@@ -217,6 +225,10 @@ impl SessionAPI {
     pub fn pause(&self) -> Result<(), SessionAPIError> {
         self.sender.try_send(Message::Pause).map_err(Into::into)
     }
+
+    pub fn subscribe(&self, tx: Subscriber) -> Result<(), SessionAPIError> {
+        self.sender.try_send(Message::Subscribe(tx)).map_err(Into::into)
+    }
 }
 
 pub struct Session<T: AudioConsumer + Send> {
@@ -225,6 +237,7 @@ pub struct Session<T: AudioConsumer + Send> {
     lifecycle_tx: SyncSender<Message>,
     lifecycle_rx: Receiver<Message>,
 
+    subscribed: Vec<Subscriber>,
     state: SessionState<T>,
     stream_status: StreamStatus,
 }
@@ -241,6 +254,8 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
             config,
             lifecycle_tx: tx.clone(),
             lifecycle_rx: rx,
+
+            subscribed: vec![],
             state: SessionState::NotInit { sink },
             stream_status: StreamStatus::Paused,
         };
@@ -343,6 +358,7 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                     }
 
                     self.stream_status = StreamStatus::Playing;
+                    self.broadcast(BroadcastMessage::Playing);
                 }
                 Message::Pause => {
                     debug!("pausing stream.");
@@ -352,6 +368,10 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                     }
 
                     self.stream_status = StreamStatus::Paused;
+                    self.broadcast(BroadcastMessage::Paused);
+                }
+                Message::Subscribe(tx) => {
+                    self.subscribed.push(tx);
                 }
                 Message::Shutdown => {
                     debug!("shutting down...");
@@ -378,6 +398,12 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
         }
 
         Ok(())
+    }
+
+    #[instrument(level = "trace", name = "audio_session.broadcast", skip_all)]
+    fn broadcast(&mut self, message: BroadcastMessage) {
+        trace!("Broadcasting... count: {}", self.subscribed.len());
+        self.subscribed.retain(|send| send(message));
     }
 }
 
