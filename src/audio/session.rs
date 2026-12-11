@@ -287,6 +287,10 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                 Err(RetryStopped::Disconnected)
             }
             Ok(Message::Shutdown) => Err(RetryStopped::Shutdown),
+            Ok(Message::Subscribe(cb)) => {
+                self.subscribed.push(cb);
+                Ok(())
+            }
             Ok(_) => Err(RetryStopped::UnexpectedMessage),
         }
     }
