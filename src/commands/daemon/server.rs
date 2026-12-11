@@ -18,7 +18,7 @@ use anyhow::Result;
 use thiserror::Error;
 use tracing::{debug, instrument};
 
-use crate::audio::session::SessionAPI;
+use crate::audio::session::{BroadcastMessage, SessionAPI};
 use crate::shutdown::AtomicShutdown;
 
 const ATOMIC_ORDERING: atomic::Ordering = SeqCst;
@@ -210,7 +210,7 @@ impl ConnectionHandle {
         let mut conn_read = ConnectionRead {
             id,
             max_line_len: MAX_LINE_LEN,
-            session_api,
+            session_api: session_api.clone(),
             stream_read,
         };
 
@@ -223,6 +223,20 @@ impl ConnectionHandle {
         let writer_shutdown = Arc::clone(&shutdown);
         let write_handle =
             thread::spawn(move || conn_write.write(writer_shutdown));
+
+        let subscribe_write = write_channel.clone();
+        let subscribed = Box::new(move |message: BroadcastMessage| -> bool {
+            match subscribe_write.try_send(message.into()) {
+                Ok(_) => true,
+                // We skip slow consumers by dropping messages,
+                // but we don't drop them.
+                // Consumers need to ensure big enough buffer.
+                Err(mpsc::TrySendError::Full(_)) => true,
+                Err(mpsc::TrySendError::Disconnected(_)) => false,
+            }
+        });
+
+        session_api.subscribe(subscribed).expect("Subscription failed");
 
         Ok(ConnectionHandle { id, read_handle, write_handle, shutdown })
     }
@@ -322,11 +336,19 @@ impl ConnectionRead {
 }
 
 #[derive(Debug)]
-enum WriteMessage {}
+enum WriteMessage {
+    Playing,
+    Paused,
+}
 
 impl WriteMessage {
     fn as_bytes(&self) -> &[u8] {
-        b"\n"
+        use WriteMessage::*;
+
+        match self {
+            Playing => b"playing\n",
+            Paused => b"paused\n",
+        }
     }
 }
 
@@ -334,6 +356,15 @@ impl WriteMessage {
 enum WriteCommand {
     Write(WriteMessage),
     Shutdown,
+}
+
+impl From<BroadcastMessage> for WriteCommand {
+    fn from(value: BroadcastMessage) -> Self {
+        match value {
+            BroadcastMessage::Playing => Self::Write(WriteMessage::Playing),
+            BroadcastMessage::Paused => Self::Write(WriteMessage::Paused),
+        }
+    }
 }
 
 struct ConnectionWrite {
