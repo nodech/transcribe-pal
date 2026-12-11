@@ -139,7 +139,7 @@ pub(crate) fn run(
     debug!("starting audio stream");
     stream.play()?;
 
-    sshutdown.wait();
+    sshutdown.wait(Duration::from_millis(100));
 
     drop(stream);
     debug!("joining adapter thread");
