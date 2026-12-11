@@ -16,9 +16,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use thiserror::Error;
-use tracing::{debug, instrument};
+use tracing::{debug, error, instrument};
 
-use crate::audio::session::{BroadcastMessage, SessionAPI};
+use crate::audio::session::{BroadcastMessage, SessionAPI, SessionAPIError};
 use crate::shutdown::AtomicShutdown;
 
 const ATOMIC_ORDERING: atomic::Ordering = SeqCst;
@@ -169,6 +169,9 @@ enum ConnectionError {
 
     #[error("Set write timeout failed: {0}")]
     SetTimeout(std::io::Error),
+
+    #[error("Failed to subscribe: {0}")]
+    Subscribe(SessionAPIError),
 }
 
 type ConnectionId = u32;
@@ -202,6 +205,7 @@ impl ConnectionHandle {
         let (write_channel, write_rx) = mpsc::sync_channel(20);
 
         let shutdown = Arc::new(ConnectionShutdown {
+            id,
             flag: AtomicBool::new(false),
             write_channel: write_channel.clone(),
             stream_shutdown,
@@ -236,7 +240,10 @@ impl ConnectionHandle {
             }
         });
 
-        session_api.subscribe(subscribed).expect("Subscription failed");
+        if let Err(e) = session_api.subscribe(subscribed) {
+            shutdown.request_shutdown();
+            return Err(ConnectionError::Subscribe(e));
+        }
 
         Ok(ConnectionHandle { id, read_handle, write_handle, shutdown })
     }
@@ -263,6 +270,7 @@ impl AtomicShutdown for ConnectionHandle {
 }
 
 struct ConnectionShutdown {
+    id: ConnectionId,
     flag: AtomicBool,
     stream_shutdown: UnixStream,
     write_channel: mpsc::SyncSender<WriteCommand>,
@@ -275,10 +283,12 @@ impl ConnectionShutdown {
         }
 
         _ = self.write_channel.try_send(WriteCommand::Shutdown);
-
-        self.stream_shutdown
+        _ = self
+            .stream_shutdown
             .shutdown(std::net::Shutdown::Both)
-            .expect("Stream shutdown failed");
+            .inspect_err(|e| {
+                error!("Failed to shutdown connection {}: {:?}", self.id, e);
+            });
     }
 
     fn is_requested(&self) -> bool {

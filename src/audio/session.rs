@@ -374,8 +374,8 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                     self.stream_status = StreamStatus::Paused;
                     self.broadcast(BroadcastMessage::Paused);
                 }
-                Message::Subscribe(tx) => {
-                    self.subscribed.push(tx);
+                Message::Subscribe(cb) => {
+                    self.subscribed.push(cb);
                 }
                 Message::Shutdown => {
                     debug!("shutting down...");
