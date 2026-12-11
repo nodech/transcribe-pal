@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 
 use std::collections::BTreeMap;
 
+use std::sync::Arc;
 use std::sync::atomic::{self, AtomicBool, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc;
 
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use anyhow::Result;
 use thiserror::Error;
@@ -115,7 +117,7 @@ impl APIServer {
                 break;
             }
 
-            match Connection::init(
+            match ConnectionHandle::start(
                 stream,
                 self.connection_id,
                 self.session_api.clone(),
@@ -165,94 +167,125 @@ enum ConnectionError {
     #[error("Write to stream failed: {0}")]
     StreamWrite(std::io::Error),
 
-    #[error("Writing mutex paniced")]
-    PoisonedMutex,
-
-    #[error("Shutdown failed")]
-    Shutdown(std::io::Error),
+    #[error("Set write timeout failed: {0}")]
+    SetTimeout(std::io::Error),
 }
 
 type ConnectionId = u32;
 
 struct ConnectionHandle {
     id: ConnectionId,
-    stream_shutdown: UnixStream,
-    stream_write: Arc<Mutex<UnixStream>>,
-    handle: JoinHandle<Result<(), ConnectionError>>,
+    shutdown: Arc<ConnectionShutdown>,
+    read_handle: JoinHandle<Result<(), ConnectionError>>,
+    write_handle: JoinHandle<Result<(), ConnectionError>>,
 }
 
 impl ConnectionHandle {
-    fn join(self) -> thread::Result<Result<(), ConnectionError>> {
-        self.handle.join()
+    #[instrument(level = "debug", name = "connection:start", skip_all)]
+    fn start(
+        stream: UnixStream,
+        id: ConnectionId,
+        session_api: SessionAPI,
+    ) -> Result<ConnectionHandle, ConnectionError> {
+        stream
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .map_err(ConnectionError::SetTimeout)?;
+
+        let stream_shutdown =
+            stream.try_clone().map_err(ConnectionError::StreamClone)?;
+
+        let stream_write =
+            stream.try_clone().map_err(ConnectionError::StreamClone)?;
+
+        let stream_read = BufReader::new(stream);
+
+        let (write_channel, write_rx) = mpsc::sync_channel(20);
+
+        let shutdown = Arc::new(ConnectionShutdown {
+            flag: AtomicBool::new(false),
+            write_channel: write_channel.clone(),
+            stream_shutdown,
+        });
+
+        let mut conn_read = ConnectionRead {
+            id,
+            max_line_len: MAX_LINE_LEN,
+            session_api,
+            stream_read,
+        };
+
+        let mut conn_write =
+            ConnectionWrite { id, stream_write, rx: write_rx };
+
+        let read_shutdown = Arc::clone(&shutdown);
+        let read_handle = thread::spawn(move || conn_read.read(read_shutdown));
+
+        let writer_shutdown = Arc::clone(&shutdown);
+        let write_handle =
+            thread::spawn(move || conn_write.write(writer_shutdown));
+
+        Ok(ConnectionHandle { id, read_handle, write_handle, shutdown })
     }
 
-    pub(super) fn write_all(
-        &mut self,
-        message: &[u8],
-    ) -> Result<(), ConnectionError> {
-        let mut stream = self
-            .stream_write
-            .lock()
-            .map_err(|_| ConnectionError::PoisonedMutex)?;
+    #[instrument(level = "debug", name = "connection::join", skip_all)]
+    fn join(self) -> thread::Result<Result<(), ConnectionError>> {
+        debug!("joining {} connection threads.", self.id);
+        let write = self.write_handle.join();
+        let read = self.read_handle.join();
+        debug!("joined {} connection threads.", self.id);
 
-        stream.write_all(message).map_err(ConnectionError::StreamWrite)?;
-
-        Ok(())
+        Ok(write?.and(read?))
     }
 }
 
 impl AtomicShutdown for ConnectionHandle {
     fn is_shutdown(&self) -> bool {
-        self.handle.is_finished()
+        self.read_handle.is_finished() && self.write_handle.is_finished()
     }
 
     fn request_shutdown(&self) {
+        self.shutdown.request_shutdown();
+    }
+}
+
+struct ConnectionShutdown {
+    flag: AtomicBool,
+    stream_shutdown: UnixStream,
+    write_channel: mpsc::SyncSender<WriteCommand>,
+}
+
+impl ConnectionShutdown {
+    fn request_shutdown(&self) {
+        if self.flag.swap(true, ATOMIC_ORDERING) {
+            return;
+        }
+
+        _ = self.write_channel.try_send(WriteCommand::Shutdown);
+
         self.stream_shutdown
             .shutdown(std::net::Shutdown::Both)
             .expect("Stream shutdown failed");
     }
+
+    fn is_requested(&self) -> bool {
+        self.flag.load(ATOMIC_ORDERING)
+    }
 }
 
-struct Connection {
+struct ConnectionRead {
     id: ConnectionId,
     max_line_len: usize,
     stream_read: BufReader<UnixStream>,
-    _stream_write: Arc<Mutex<UnixStream>>,
     session_api: SessionAPI,
 }
 
-impl Connection {
-    #[instrument(level = "debug", name = "connection:init", skip_all)]
-    fn init(
-        stream: UnixStream,
-        id: ConnectionId,
-        session_api: SessionAPI,
-    ) -> Result<ConnectionHandle, ConnectionError> {
-        let stream_shutdown =
-            stream.try_clone().map_err(ConnectionError::StreamClone)?;
-
-        let stream_write = Arc::new(Mutex::new(
-            stream.try_clone().map_err(ConnectionError::StreamClone)?,
-        ));
-
-        let stream_read = BufReader::new(stream);
-
-        let mut connection = Connection {
-            max_line_len: MAX_LINE_LEN,
-            stream_read,
-            _stream_write: stream_write.clone(),
-            id,
-            session_api,
-        };
-
-        let handle = thread::spawn(move || connection.run());
-
-        Ok(ConnectionHandle { stream_shutdown, stream_write, handle, id })
-    }
-
-    #[instrument(level = "debug", name = "connection:run", skip_all)]
-    fn run(&mut self) -> Result<(), ConnectionError> {
-        debug!("Connection {} was initialized", self.id);
+impl ConnectionRead {
+    #[instrument(level = "debug", name = "connection:read", skip_all)]
+    fn read(
+        &mut self,
+        shutdown: Arc<ConnectionShutdown>,
+    ) -> Result<(), ConnectionError> {
+        debug!("Read {} was initialized", self.id);
 
         let max_read: usize = self.max_line_len + 1;
         let mut take_stream = (&mut self.stream_read).take(max_read as u64);
@@ -280,13 +313,73 @@ impl Connection {
             line_buffer.clear();
         }
 
-        self.stream_read
-            .get_ref()
-            .shutdown(std::net::Shutdown::Both)
-            .map_err(ConnectionError::Shutdown)?;
+        shutdown.request_shutdown();
 
-        debug!("Connection {} stopped", self.id);
+        debug!("Connection {} read stopped", self.id);
 
         Ok(())
+    }
+}
+
+#[derive(Debug)]
+enum WriteMessage {}
+
+impl WriteMessage {
+    fn as_bytes(&self) -> &[u8] {
+        b"\n"
+    }
+}
+
+#[derive(Debug)]
+enum WriteCommand {
+    Write(WriteMessage),
+    Shutdown,
+}
+
+struct ConnectionWrite {
+    id: ConnectionId,
+    stream_write: UnixStream,
+    rx: mpsc::Receiver<WriteCommand>,
+}
+
+impl ConnectionWrite {
+    #[instrument(level = "debug", name = "connection:write", skip_all)]
+    fn write(
+        &mut self,
+        shutdown: Arc<ConnectionShutdown>,
+    ) -> Result<(), ConnectionError> {
+        let mut result = Ok(());
+
+        while !shutdown.is_requested() {
+            match self.rx.recv() {
+                Err(mpsc::RecvError) => {
+                    // Disconnected, we shutdown
+                    break;
+                }
+
+                Ok(WriteCommand::Shutdown) => {
+                    break;
+                }
+
+                Ok(WriteCommand::Write(message)) => {
+                    if shutdown.is_requested() {
+                        break;
+                    }
+
+                    if let Err(e) =
+                        self.stream_write.write_all(message.as_bytes())
+                    {
+                        result = Err(ConnectionError::StreamWrite(e));
+                        break;
+                    }
+                }
+            }
+        }
+
+        shutdown.request_shutdown();
+
+        debug!("Connection {} write stoped", self.id);
+
+        result
     }
 }
