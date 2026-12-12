@@ -157,6 +157,7 @@ pub struct Pipeline<T: AudioConsumer + Send> {
 }
 
 impl<T: AudioConsumer + Send> Pipeline<T> {
+    #[allow(dead_code, reason = "Currently used only when a session restarts")]
     pub fn sink(self) -> T {
         self.sink
     }

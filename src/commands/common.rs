@@ -119,6 +119,7 @@ pub(super) struct RuntimeDir {
     path: PathBuf,
 }
 
+#[allow(dead_code, reason = "Currently used only by the daemon and client")]
 impl RuntimeDir {
     pub(super) fn new(dir: Option<PathBuf>) -> Self {
         let final_dir = dir.unwrap_or_else(|| {

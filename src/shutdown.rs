@@ -64,6 +64,7 @@ impl Default for ShutdownAllController<'_> {
     }
 }
 
+#[allow(dead_code, reason = "Currently used only for daemon shutdown")]
 impl<'a> ShutdownAllController<'a> {
     pub fn new(interval: Duration) -> Self {
         ShutdownAllController {

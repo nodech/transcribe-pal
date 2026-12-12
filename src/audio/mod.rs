@@ -6,16 +6,17 @@ pub mod device;
 pub mod device_cb;
 pub mod device_list;
 pub mod pipeline;
+#[allow(dead_code, reason = "Currently used only by the daemon")]
 pub mod session;
 
 pub type SampleRate = cpal::SampleRate;
 pub type ChannelCount = cpal::ChannelCount;
 pub type RawBufferSize = cpal::FrameCount;
 
-pub use session::Session;
-pub use session::SessionAudioConfig;
-pub use session::SessionConfig;
-pub use session::SessionRetryConfig;
+#[allow(unused_imports, reason = "Currently imported only by the daemon")]
+pub use session::{
+    Session, SessionAudioConfig, SessionConfig, SessionRetryConfig,
+};
 
 pub trait AudioConsumer {
     type Error: Error + Send + Sync + 'static;
