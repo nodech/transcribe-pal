@@ -22,7 +22,7 @@ use crate::transcribe::{
     ModelKind,
 };
 
-mod server;
+use crate::server;
 
 #[derive(Debug, Args)]
 pub(crate) struct DaemonCommandArgs {

@@ -25,7 +25,7 @@ const ATOMIC_ORDERING: atomic::Ordering = SeqCst;
 const MAX_LINE_LEN: usize = 100;
 
 #[derive(Debug, Error)]
-pub(super) enum APIServerError {
+pub(crate) enum APIServerError {
     #[error("Failed to bind to sock file: {0}")]
     BindError(std::io::Error),
 
@@ -33,14 +33,14 @@ pub(super) enum APIServerError {
     RemoveError(std::io::Error),
 }
 
-pub(super) struct APIServerHandle {
+pub(crate) struct APIServerHandle {
     thread_handle: JoinHandle<Result<(), APIServerError>>,
     socket_path: Arc<Path>,
     shutdown_flag: Arc<AtomicBool>,
 }
 
 impl APIServerHandle {
-    pub(super) fn join(self) -> thread::Result<Result<(), APIServerError>> {
+    pub fn join(self) -> thread::Result<Result<(), APIServerError>> {
         self.thread_handle.join()
     }
 }
@@ -59,7 +59,7 @@ impl AtomicShutdown for APIServerHandle {
     }
 }
 
-pub(super) struct APIServer {
+pub(crate) struct APIServer {
     socket_path: Arc<Path>,
     shutdown_flag: Arc<AtomicBool>,
     connection_id: ConnectionId,

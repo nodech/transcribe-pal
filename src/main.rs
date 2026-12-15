@@ -17,6 +17,7 @@ mod format;
 mod lockfile;
 mod model;
 mod output;
+mod server;
 mod shutdown;
 mod transcribe;
 
