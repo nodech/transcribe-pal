@@ -84,13 +84,16 @@ impl APIServer {
             session_api,
         };
 
-        let handle = thread::spawn(move || {
-            debug!("Starting server...");
+        let handle = thread::Builder::new()
+            .name("api-server".into())
+            .spawn(move || {
+                debug!("Starting server...");
 
-            let res = server.run();
-            debug!("Server stopped.");
-            res
-        });
+                let res = server.run();
+                debug!("Server stopped.");
+                res
+            })
+            .unwrap();
 
         APIServerHandle {
             thread_handle: handle,
@@ -222,11 +225,16 @@ impl ConnectionHandle {
             ConnectionWrite { id, stream_write, rx: write_rx };
 
         let read_shutdown = Arc::clone(&shutdown);
-        let read_handle = thread::spawn(move || conn_read.read(read_shutdown));
+        let read_handle = thread::Builder::new()
+            .name(format!("con-read-{id}"))
+            .spawn(move || conn_read.read(read_shutdown))
+            .unwrap();
 
         let writer_shutdown = Arc::clone(&shutdown);
-        let write_handle =
-            thread::spawn(move || conn_write.write(writer_shutdown));
+        let write_handle = thread::Builder::new()
+            .name(format!("con-write-{id}"))
+            .spawn(move || conn_write.write(writer_shutdown))
+            .unwrap();
 
         let subscribe_write = write_channel.clone();
         let subscribed = Box::new(move |message: BroadcastMessage| -> bool {
