@@ -165,7 +165,11 @@ pub(crate) fn run(
     let session_api = session_handle.api();
 
     #[cfg(feature = "tray")]
-    let tray_handle = tray::TranscribeTray::start(session_api.clone())?;
+    let tray_handle = if no_tray {
+        None
+    } else {
+        Some(tray::TranscribeTray::start(session_api.clone())?)
+    };
 
     if play_on_start {
         session_api.play().map_err(|e| {
@@ -181,7 +185,10 @@ pub(crate) fn run(
         shutdown.register(&session_handle);
         shutdown.register(&server_handle);
         #[cfg(feature = "tray")]
-        shutdown.register(&tray_handle);
+        if let Some(tray_handle) = tray_handle.as_ref() {
+            shutdown.register(tray_handle);
+        }
+
         shutdown.wait();
     }
 
