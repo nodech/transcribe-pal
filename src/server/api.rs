@@ -133,6 +133,8 @@ impl APIServer {
                     eprintln!("Failed to initialize connection: {:?}", e);
                 }
             }
+
+            self.cleanup_closed();
         }
 
         debug!("closing server...");
@@ -145,6 +147,15 @@ impl APIServer {
             .map_err(APIServerError::RemoveError)?;
 
         Ok(())
+    }
+
+    fn cleanup_closed(&mut self) {
+        let connections: BTreeMap<_, _> =
+            self.connections.extract_if(.., |_, v| v.is_shutdown()).collect();
+
+        for connection in connections.into_values() {
+            _ = connection.join()
+        }
     }
 
     fn request_shutdown(&mut self) {
