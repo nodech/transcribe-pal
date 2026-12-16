@@ -23,6 +23,7 @@ use crate::transcribe::{
 };
 
 use crate::server;
+use crate::tray;
 
 #[derive(Debug, Args)]
 pub(crate) struct DaemonCommandArgs {
@@ -70,6 +71,10 @@ pub(crate) struct DaemonCommandArgs {
     /// Don't show the tray
     #[arg(long)]
     no_tray: bool,
+
+    /// Start transcribing on start
+    #[arg(long, short)]
+    play_on_start: bool,
 }
 
 #[instrument(level = "info", name = "daemon", skip_all)]
@@ -90,6 +95,7 @@ pub(crate) fn run(
         speech_end_delay,
         #[cfg(feature = "tray")]
         no_tray,
+        play_on_start,
     } = cmd_args;
 
     let model_kind = ModelKind::from(model);
@@ -158,9 +164,14 @@ pub(crate) fn run(
     let session_handle = audio::Session::start(device_config, transcriber);
     let session_api = session_handle.api();
 
-    session_api
-        .play()
-        .map_err(|e| anyhow!("Failed to start playing the stream: {:?}", e))?;
+    #[cfg(feature = "tray")]
+    let tray_handle = tray::TranscribeTray::start(session_api.clone())?;
+
+    if play_on_start {
+        session_api.play().map_err(|e| {
+            anyhow!("Failed to start playing the stream: {:?}", e)
+        })?;
+    }
 
     let server_handle = server::APIServer::start(sock_file, session_api);
 
@@ -169,6 +180,8 @@ pub(crate) fn run(
         shutdown.register(&sshutdown);
         shutdown.register(&session_handle);
         shutdown.register(&server_handle);
+        #[cfg(feature = "tray")]
+        shutdown.register(&tray_handle);
         shutdown.wait();
     }
 
