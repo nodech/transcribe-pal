@@ -7,12 +7,18 @@ repository = "https://github.com/nodech/transcribe-pal"
 license = "MIT"
 
 [features]
-linux-defaults=["daemon"]
+default=["wayland", "linux-defaults"] # Don't commit (AGAIN)
+linux-defaults=["daemon", "tray"]
 macos-defaults=["daemon"]
 windows-defaults=[]
 wayland = []
 daemon=[]
 jack=["cpal/jack"]
+# Freedesktop only
+tray=["dep:ksni", "dep:png"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", optional = true, features = ["blocking"] }
 
 [dependencies]
 anyhow = "1.0.102"
@@ -30,3 +36,6 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 transcribe-rs = { version = "0.3.11", features = ["onnx"] }
 ureq = "3.3.0"
 url = "2.5.8"
+
+[build-dependencies]
+png = { version = "0.18", optional = true }

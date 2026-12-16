@@ -9,6 +9,9 @@ compile_error!("The `wayland` feature is only supported on Linux.");
 #[cfg(all(feature = "jack", not(target_os = "linux")))]
 compile_error!("The `jack` feature is only supported on Linux.");
 
+#[cfg(all(feature = "tray", not(target_os = "linux")))]
+compile_error!("The `tray` feature is only supported on Linux.");
+
 pub const PROJECT_NAME: &str = "transcribe-pal";
 
 mod audio;
@@ -20,6 +23,9 @@ mod output;
 mod server;
 mod shutdown;
 mod transcribe;
+
+#[cfg(feature = "tray")]
+mod tray;
 
 #[derive(Parser)]
 #[command(subcommand_required = true, arg_required_else_help = true)]

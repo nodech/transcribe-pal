@@ -65,6 +65,11 @@ pub(crate) struct DaemonCommandArgs {
             MIN_SPEECH_END_DELAY_MS..=MAX_SPEECH_END_DELAY_MS)
     )]
     speech_end_delay: Option<u64>,
+
+    #[cfg(feature = "tray")]
+    /// Don't show the tray
+    #[arg(long)]
+    no_tray: bool,
 }
 
 #[instrument(level = "info", name = "daemon", skip_all)]
@@ -83,6 +88,8 @@ pub(crate) fn run(
         model,
         mic_threshold,
         speech_end_delay,
+        #[cfg(feature = "tray")]
+        no_tray,
     } = cmd_args;
 
     let model_kind = ModelKind::from(model);
