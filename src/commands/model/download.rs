@@ -64,11 +64,8 @@ pub(super) fn download_model(args: DownloadCommandArgs) -> anyhow::Result<()> {
 
     debug!("download request created");
 
-    let mut downloader = model::Download::new(
-        model_store.model_path().to_path_buf(),
-        manifest,
-        request,
-    );
+    let mut downloader =
+        model::Download::new(model_store.model_path().to_path_buf(), request);
 
     debug!("starting download");
 

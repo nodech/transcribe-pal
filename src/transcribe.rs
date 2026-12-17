@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 
+use serde::Deserialize;
 use thiserror::Error;
 use tracing::{debug, instrument, trace};
 use transcribe_rs::onnx::Quantization;
@@ -132,7 +133,8 @@ impl<W: TranscriptWriter> AudioConsumer for AudioTranscriber<W> {
 #[error("Unknown model \"{0}\"")]
 pub struct ModelKindUnknown(String);
 
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ModelKind {
     Parakeet,
 }

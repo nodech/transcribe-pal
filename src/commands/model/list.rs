@@ -85,7 +85,7 @@ pub(super) fn list_models(args: ListCommandArgs) -> anyhow::Result<()> {
                 let install_status = store_info(&mut store, m)?;
 
                 Ok(TableEntry {
-                    model: m.name,
+                    model: m.model_name,
                     model_size: m.size_on_disk() as f64,
                     license_name: Some(m.license_name.clone()),
                     homepage: Some(m.homepage_url.clone()),

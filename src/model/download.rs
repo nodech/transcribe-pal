@@ -15,7 +15,6 @@ use ureq::{
 use crate::model::{
     FileSize,
     hash::{Hash, Sha256, hash_file},
-    manifest::ModelManifest,
     store::{Backend, ModelStore},
 };
 
@@ -23,6 +22,7 @@ const DOWNLOAD_BUF_SIZE: usize = 64 * 1024;
 
 #[derive(Debug)]
 pub struct DownloadFileDetails {
+    url: url::Url,
     file_path: PathBuf,
     hash: Hash<Sha256>,
     pub downloaded_size: FileSize,
@@ -109,17 +109,15 @@ pub enum DownloadError {
     IncorrectHash { file: PathBuf, hash: Hash<Sha256>, expected: Hash<Sha256> },
 }
 
-pub struct Download<'m> {
-    manifest: &'m ModelManifest,
+pub struct Download {
     files: BTreeSet<DownloadStage>,
     model_path: PathBuf,
     downloaded_size: FileSize,
     total_size: FileSize,
 }
 
-pub struct DownloadFile<'d, 'm> {
-    download: &'d mut Download<'m>,
-    remote_url: url::Url,
+pub struct DownloadFile<'d> {
+    download: &'d mut Download,
     stage: Option<DownloadStage>,
 }
 
@@ -156,13 +154,14 @@ impl DownloadRequest {
         let mut downloaded_size: FileSize = 0;
         let mut total_size: FileSize = 0;
 
-        for file in manifest.download_files.values() {
+        for file in &manifest.download_files {
             let path = file.path.as_path();
             let file_path = file.path.to_path_buf();
 
             let mut file_details = DownloadFileDetails {
+                url: file.url.clone(),
                 file_path,
-                hash: file.hash.clone(),
+                hash: file.sha256.clone(),
                 downloaded_size: 0,
                 expected_size: file.size,
             };
@@ -190,15 +189,11 @@ impl DownloadRequest {
     }
 }
 
-impl<'m> Download<'m> {
-    pub fn new(
-        model_path: PathBuf,
-        manifest: &'m ModelManifest,
-        request: DownloadRequest,
-    ) -> Self {
+impl Download {
+    pub fn new(model_path: PathBuf, request: DownloadRequest) -> Self {
         let DownloadRequest { downloaded_size, total_size, files } = request;
 
-        Self { manifest, files, model_path, downloaded_size, total_size }
+        Self { files, model_path, downloaded_size, total_size }
     }
 
     pub fn len(&self) -> usize {
@@ -213,17 +208,14 @@ impl<'m> Download<'m> {
         self.total_size
     }
 
-    pub fn next<'d>(&'d mut self) -> Option<DownloadFile<'d, 'm>> {
+    pub fn next<'d>(&'d mut self) -> Option<DownloadFile<'d>> {
         self.files.pop_first().map(|ds| DownloadFile::new(self, ds))
     }
 }
 
-impl<'d, 'm> DownloadFile<'d, 'm> {
-    pub fn new(download: &'d mut Download<'m>, stage: DownloadStage) -> Self {
-        let remote_url =
-            download.manifest.resolve_url(stage.file().file_path());
-
-        Self { download, stage: Some(stage), remote_url }
+impl<'d> DownloadFile<'d> {
+    pub fn new(download: &'d mut Download, stage: DownloadStage) -> Self {
+        Self { download, stage: Some(stage) }
     }
 
     #[instrument(level = "debug", name = "download_file.process", skip_all)]
@@ -235,7 +227,7 @@ impl<'d, 'm> DownloadFile<'d, 'm> {
                 debug!("fetching {:?}", file_details);
                 let path = self.store_path(file_details.file_path());
                 let file = DownloadOpenOptions::Write.open(&path)?;
-                let response = self.request_file_full()?;
+                let response = request_file_full(&file_details.url)?;
                 let reader = response.into_body().into_reader();
 
                 self.stage = Some(DownloadStage::Progress {
@@ -254,8 +246,10 @@ impl<'d, 'm> DownloadFile<'d, 'm> {
                 );
 
                 let path = self.store_path(file_details.file_path());
-                let response =
-                    self.request_file_range(file_details.downloaded_size..)?;
+                let response = request_file_range(
+                    &file_details.url,
+                    file_details.downloaded_size..,
+                )?;
 
                 let status_code = response.status();
                 let open_opts = match status_code {
@@ -391,35 +385,6 @@ impl<'d, 'm> DownloadFile<'d, 'm> {
     pub fn store_path(&self, path: &Path) -> PathBuf {
         self.download.model_path.join(path)
     }
-
-    fn request_file_range(
-        &mut self,
-        range: RangeFrom<FileSize>,
-    ) -> Result<Response<Body>, DownloadError> {
-        self.request_file(Some(range))
-    }
-
-    fn request_file_full(&mut self) -> Result<Response<Body>, DownloadError> {
-        self.request_file(None)
-    }
-
-    fn request_file(
-        &mut self,
-        range: Option<RangeFrom<FileSize>>,
-    ) -> Result<Response<Body>, DownloadError> {
-        let mut req = ureq::get(self.remote_url.as_str())
-            .config()
-            .max_redirects(3)
-            .build();
-
-        req = req.header("Accept-Encoding", "identity");
-
-        if let Some(RangeFrom { start }) = range {
-            req = req.header("Range", format!("bytes={}-", start));
-        }
-
-        Ok(req.call()?)
-    }
 }
 
 impl DownloadStage {
@@ -477,4 +442,30 @@ fn open_truncated_file(path: &Path) -> Result<File, io::Error> {
 
 fn open_append_file(path: &Path) -> Result<File, io::Error> {
     fs::OpenOptions::new().append(true).open(path)
+}
+
+fn request_file_range(
+    url: &url::Url,
+    range: RangeFrom<FileSize>,
+) -> Result<Response<Body>, DownloadError> {
+    request_file(url, Some(range))
+}
+
+fn request_file_full(url: &url::Url) -> Result<Response<Body>, DownloadError> {
+    request_file(url, None)
+}
+
+fn request_file(
+    url: &url::Url,
+    range: Option<RangeFrom<FileSize>>,
+) -> Result<Response<Body>, DownloadError> {
+    let mut req = ureq::get(url.as_str()).config().max_redirects(3).build();
+
+    req = req.header("Accept-Encoding", "identity");
+
+    if let Some(RangeFrom { start }) = range {
+        req = req.header("Range", format!("bytes={}-", start));
+    }
+
+    Ok(req.call()?)
 }

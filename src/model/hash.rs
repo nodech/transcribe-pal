@@ -1,6 +1,9 @@
 use std::{fs, io::Read, marker::PhantomData, path::Path, str::FromStr};
 
+use serde::Deserialize;
 use sha1::Digest;
+
+const HEX_CHARS_LOWER: &[u8; 16] = b"0123456789abcdef";
 
 #[derive(Debug, thiserror::Error)]
 #[error("Could not parse hash")]
@@ -11,6 +14,7 @@ pub trait HashKind {
     type Hasher: Digest;
 }
 
+#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Sha1;
 
@@ -34,6 +38,7 @@ pub struct Hash<T: HashKind> {
 }
 
 impl<T: HashKind> Hash<T> {
+    #[allow(dead_code)]
     pub fn as_str(&self) -> &str {
         &self.inner
     }
@@ -58,6 +63,17 @@ impl<T: HashKind> std::fmt::Display for Hash<T> {
     }
 }
 
+impl<'de, T: HashKind> Deserialize<'de> for Hash<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+
+        value.parse().map_err(serde::de::Error::custom)
+    }
+}
+
 pub fn hash_file<H: HashKind>(file: &Path) -> std::io::Result<Hash<H>> {
     let mut file = fs::OpenOptions::new().read(true).open(file)?;
     let mut hasher = H::Hasher::new();
@@ -75,8 +91,6 @@ pub fn hash_file<H: HashKind>(file: &Path) -> std::io::Result<Hash<H>> {
 
     Ok(Hash::<H> { inner: hex_encode(hasher.finalize()), _size: PhantomData })
 }
-
-const HEX_CHARS_LOWER: &[u8; 16] = b"0123456789abcdef";
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
     let bytes = bytes.as_ref();

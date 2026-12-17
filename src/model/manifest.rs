@@ -1,13 +1,12 @@
-use std::{
-    collections::BTreeMap,
-    path::{Component, Path},
-    str::FromStr,
-};
+use std::{collections::BTreeSet, path::Path, str::FromStr};
+
+use anyhow::Result;
+use serde::Deserialize;
 
 use crate::{
     model::{
         FilePath, FileSize,
-        hash::{Hash, Sha1, Sha256},
+        hash::{Hash, Sha256},
         line_parser::{LineParseError, LineParser},
     },
     transcribe::ModelKind,
@@ -28,15 +27,13 @@ pub enum ModelManifestParseError {
 
     #[error("Could not parse url: {0}")]
     ParseUrlError(#[from] url::ParseError),
-
-    #[error("Could not modify download url, not a base")]
-    UrlCannotBeBase,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Deserialize)]
 pub struct ModelManifestFile {
+    pub url: url::Url,
     pub path: FilePath,
-    pub hash: Hash<Sha256>,
+    pub sha256: Hash<Sha256>,
     pub size: FileSize,
 }
 
@@ -46,61 +43,69 @@ fn parse_download_file(
     parser
         .next()
         .map(|line| -> Result<ModelManifestFile, ModelManifestParseError> {
-            let file_name = line.value;
+            let url = line.value;
+            let file_name = parser.string_line("file_path")?;
             let file_hash = parser.hash::<Sha256>("file_hash")?;
             let size = parser.usize("file_size")?;
 
             Ok(ModelManifestFile {
-                path: FilePath::new(file_name),
-                hash: file_hash,
+                url: url::Url::parse(&url)?,
+                path: FilePath::new(file_name.value),
+                sha256: file_hash,
                 size: size as FileSize,
             })
         })
         .transpose()
 }
 
-// TODO: Rename this to ModelManifestV1 and wrap it with enum?
 #[allow(dead_code)]
-#[derive(Debug)]
+#[derive(Debug, Deserialize)]
 pub struct ModelManifest {
-    /// This refers to the encoding format for this struct/manifest file.
+    #[serde(rename = "schema_version")]
     pub version: usize,
     pub model_version: ModelVersion,
-    pub name: ModelKind,
+    #[serde(rename = "model")]
+    pub model_name: ModelKind,
+    #[serde(rename = "license")]
     pub license_name: String,
     pub license_url: url::Url,
+    #[serde(rename = "homepage")]
     pub homepage_url: url::Url,
 
-    pub download_url: url::Url,
-    pub resolve_url: url::Url,
-    pub download_hash: Hash<Sha1>,
-    pub download_files: BTreeMap<FilePath, ModelManifestFile>,
+    #[serde(rename = "files")]
+    // pub download_files: BTreeMap<FilePath, ModelManifestFile>,
+    pub download_files: Vec<ModelManifestFile>,
 }
 
 impl ModelManifest {
     pub fn size_on_disk(&self) -> u64 {
-        self.download_files.values().map(|f| f.size).sum()
+        self.download_files.iter().fold(0, |acc, n| acc + n.size)
     }
 
     pub fn model_path(&self) -> &Path {
-        Path::new(self.name.as_str())
+        Path::new(self.model_name.as_str())
     }
 
-    pub fn resolve_url(&self, path: &Path) -> url::Url {
-        let mut resolve = self.resolve_url.clone();
-
-        {
-            // This CAN panic, need to double-check if it will.
-            let mut url = resolve.path_segments_mut().unwrap();
-
-            for component in path.components() {
-                if let Component::Normal(part) = component {
-                    url.push(&part.to_string_lossy());
-                }
-            }
+    fn validate(&self) -> Result<(), ModelManifestParseError> {
+        if self.version != 1 {
+            return Err(ModelManifestParseError::UnsupportedVersion(
+                self.version,
+            ));
         }
 
-        resolve
+        let mut dedupe = BTreeSet::new();
+
+        for file in &self.download_files {
+            if dedupe.contains(&file.path) {
+                return Err(ModelManifestParseError::DuplicateFileEntry(
+                    file.path.clone(),
+                ));
+            }
+
+            dedupe.insert(&file.path);
+        }
+
+        Ok(())
     }
 }
 
@@ -122,47 +127,61 @@ impl FromStr for ModelManifest {
         let license_url = parser.url("license_url")?;
         let homepage_url = parser.url("homepage_url")?;
 
-        let download_url = parser.url("download_url")?;
-        let download_hash = parser.hash::<Sha1>("download_hash")?;
-        let mut resolve_url = download_url.clone();
-
-        resolve_url
-            .path_segments_mut()
-            .map_err(|_| ModelManifestParseError::UrlCannotBeBase)?
-            .push("resolve")
-            .push(download_hash.as_str());
-
-        let mut download_files = BTreeMap::new();
+        let mut download_files = Vec::new();
 
         while let Some(file) = parse_download_file(&mut parser)? {
-            let key = file.path.clone();
-
-            if download_files.contains_key(&key) {
-                return Err(ModelManifestParseError::DuplicateFileEntry(key));
-            }
-
-            download_files.insert(key, file);
+            download_files.push(file);
         }
 
-        Ok(Self {
+        let manifest = Self {
             version,
             model_version,
-            name,
+            model_name: name,
             license_name,
             license_url,
             homepage_url,
 
-            resolve_url,
-            download_url,
-            download_hash,
             download_files,
-        })
+        };
+
+        manifest.validate()?;
+
+        Ok(manifest)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_manifest() {
+        const MANIFEST: &str = r#"
+schema_version = 1
+model = "parakeet"
+model_version = "1.0.0"
+license = "license-name"
+license_url = "https://license-url/"
+homepage = "https://homepage/"
+
+[[files]]
+url = "https://download-url/file1"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000002"
+path = "file1"
+size = 512
+
+[[files]]
+url = "https://download-url/file2"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000003"
+path = "file2.onxx"
+size = 256
+"#;
+
+        let manifest: ModelManifest = toml::from_str(MANIFEST).unwrap();
+        manifest.validate().unwrap();
+
+        println!("manifest: {:?}", manifest);
+    }
 
     #[test]
     fn decode_manifest() {
@@ -172,11 +191,11 @@ parakeet
 license-name
 https://license-url/
 https://homepage-url/
-https://download-url/
-0000000000000000000000000000000000000001
+https://download-url/0000000000000000000000000000000000000001/file1
 file1
 0000000000000000000000000000000000000000000000000000000000000002
 512
+https://download-url/0000000000000000000000000000000000000001/file2.onnx
 file2.onnx
 0000000000000000000000000000000000000000000000000000000000000003
 256
@@ -185,44 +204,38 @@ file2.onnx
 
         assert_eq!(manifest.version, 1);
         assert_eq!(manifest.model_version, "1.0.0");
-        assert_eq!(manifest.name, ModelKind::Parakeet);
+        assert_eq!(manifest.model_name, ModelKind::Parakeet);
         assert_eq!(manifest.license_name, "license-name");
         assert_eq!(manifest.license_url.as_str(), "https://license-url/");
         assert_eq!(manifest.homepage_url.as_str(), "https://homepage-url/");
         // assert_eq!(manifest.size_on_disk, 768);
-        assert_eq!(manifest.download_url.as_str(), "https://download-url/");
-        assert_eq!(
-            manifest.download_hash.as_str(),
-            "0000000000000000000000000000000000000001"
-        );
-        assert_eq!(
-            manifest.resolve_url.as_str(),
-            "https://download-url/resolve/0000000000000000000000000000000000000001"
-        );
-
-        assert_eq!(
-            manifest.resolve_url(Path::new("some/path")).as_str(),
-            "https://download-url/resolve/0000000000000000000000000000000000000001/some/path"
-        );
 
         assert_eq!(manifest.download_files.len(), 2);
 
-        assert_eq!(manifest.download_files["file1"].path.as_str(), "file1");
+        assert_eq!(manifest.download_files[0].path.as_str(), "file1");
 
         assert_eq!(
-            manifest.download_files["file1"].hash.as_str(),
+            manifest.download_files[0].url.as_str(),
+            "https://download-url/0000000000000000000000000000000000000001/file1"
+        );
+
+        assert_eq!(
+            manifest.download_files[0].sha256.as_str(),
             "0000000000000000000000000000000000000000000000000000000000000002"
         );
-        assert_eq!(manifest.download_files["file1"].size, 512);
+        assert_eq!(manifest.download_files[0].size, 512);
+
+        assert_eq!(manifest.download_files[1].path.as_str(), "file2.onnx");
 
         assert_eq!(
-            manifest.download_files["file2.onnx"].path.as_str(),
-            "file2.onnx"
+            manifest.download_files[1].url.as_str(),
+            "https://download-url/0000000000000000000000000000000000000001/file2.onnx"
         );
+
         assert_eq!(
-            manifest.download_files["file2.onnx"].hash.as_str(),
+            manifest.download_files[1].sha256.as_str(),
             "0000000000000000000000000000000000000000000000000000000000000003"
         );
-        assert_eq!(manifest.download_files["file2.onnx"].size, 256);
+        assert_eq!(manifest.download_files[1].size, 256);
     }
 }
