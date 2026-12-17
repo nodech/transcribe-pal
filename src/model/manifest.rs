@@ -76,13 +76,11 @@ impl ModelManifest {
         let mut dedupe = BTreeSet::new();
 
         for file in &self.download_files {
-            if dedupe.contains(&file.path) {
+            if !dedupe.insert(&file.path) {
                 return Err(ModelManifestParseError::DuplicateFileEntry(
                     file.path.clone(),
                 ));
             }
-
-            dedupe.insert(&file.path);
         }
 
         Ok(())
