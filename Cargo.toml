@@ -1,6 +1,6 @@
 [package]
 name = "transcribe-pal"
-version = "0.0.2"
+version = "0.1.0"
 edition = "2024"
 description = "Audio to text transcriber"
 repository = "https://github.com/nodech/transcribe-pal"
