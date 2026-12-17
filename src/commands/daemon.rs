@@ -23,6 +23,7 @@ use crate::transcribe::{
 };
 
 use crate::server;
+#[cfg(feature = "tray")]
 use crate::tray;
 
 #[derive(Debug, Args)]
