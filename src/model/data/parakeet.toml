@@ -1,0 +1,36 @@
+schema_version = 1
+model = "parakeet"
+model_version = "1.0.0"
+license = "cc-by-4.0"
+license_url = "https://huggingface.co/datasets/choosealicense/licenses/blob/main/markdown/cc-by-4.0.md"
+homepage = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx"
+
+[[files]]
+url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/config.json"
+path = "config.json"
+sha256 = "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c"
+size = 221
+
+[[files]]
+url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/decoder_joint-model.int8.onnx"
+path = "decoder_joint-model.int8.onnx"
+sha256 = "f47653b884df8e3ff8fb8153140398c2e3cbc76ef90d1265e2051041e6822c2c"
+size = 30045854
+
+[[files]]
+url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/encoder-model.int8.onnx"
+path = "encoder-model.int8.onnx"
+sha256 = "e8d4ad9e39f32d3fa75d7b688bd125fb9e4e471f84ef633254d8407982c80642"
+size = 636386400
+
+[[files]]
+url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/nemo128.onnx"
+path = "nemo128.onnx"
+sha256 = "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07"
+size = 138778
+
+[[files]]
+url = "https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx/resolve/12905fe4f1766394867ef901b8ef4673a1f4fe2b/vocab.txt"
+path = "vocab.txt"
+sha256 = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+size = 93939

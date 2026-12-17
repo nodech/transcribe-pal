@@ -5,7 +5,6 @@ use thiserror::Error;
 mod download;
 mod file_path;
 mod hash;
-mod line_parser;
 mod manifest;
 mod store;
 
@@ -29,7 +28,7 @@ pub type ManifestMap = HashMap<&'static str, ModelManifest>;
 type RawManifest = (&'static str, &'static str);
 
 static RAW_MANIFESTS: [RawManifest; 1] =
-    [("parakeet", include_str!("./data/parakeet.manifest"))];
+    [("parakeet", include_str!("./data/parakeet.toml"))];
 
 static MANIFEST_MAP: OnceLock<Result<ManifestMap, LoadManifestError>> =
     OnceLock::new();

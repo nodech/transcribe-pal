@@ -17,10 +17,6 @@ impl FilePath {
     pub fn to_path_buf(&self) -> PathBuf {
         PathBuf::from(self.as_str())
     }
-
-    pub fn new(path: String) -> Self {
-        Self(path)
-    }
 }
 
 impl std::fmt::Display for FilePath {
