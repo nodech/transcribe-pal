@@ -7,7 +7,6 @@ repository = "https://github.com/nodech/transcribe-pal"
 license = "MIT"
 
 [features]
-default=["wayland", "linux-defaults"] # Don't commit (AGAIN)
 linux-defaults=["daemon", "tray"]
 macos-defaults=["daemon"]
 windows-defaults=[]
