@@ -41,12 +41,15 @@ pub struct ModelManifestFile {
 pub struct ModelManifest {
     #[serde(rename = "schema_version")]
     pub version: usize,
-    pub model_version: ModelVersion,
+
     #[serde(rename = "model")]
     pub model_name: ModelKind,
+    pub model_version: ModelVersion,
+
     #[serde(rename = "license")]
     pub license_name: String,
     pub license_url: url::Url,
+
     #[serde(rename = "homepage")]
     pub homepage_url: url::Url,
 
