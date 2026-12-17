@@ -23,6 +23,7 @@ use crate::transcribe::{
 };
 
 use crate::server;
+
 #[cfg(feature = "tray")]
 use crate::tray;
 
@@ -166,11 +167,9 @@ pub(crate) fn run(
     let session_api = session_handle.api();
 
     #[cfg(feature = "tray")]
-    let tray_handle = if no_tray {
-        None
-    } else {
-        Some(tray::TranscribeTray::start(session_api.clone())?)
-    };
+    let tray_handle = (!no_tray)
+        .then(|| tray::TranscribeTray::start(session_api.clone()))
+        .transpose()?;
 
     if play_on_start {
         session_api.play().map_err(|e| {
