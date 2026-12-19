@@ -16,6 +16,7 @@ pub const PROJECT_NAME: &str = "transcribe-pal";
 
 mod audio;
 mod commands;
+#[cfg(all(unix, feature = "daemon"))]
 mod events;
 mod format;
 mod lockfile;

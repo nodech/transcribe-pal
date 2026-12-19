@@ -1,3 +1,5 @@
+#![cfg(all(unix, feature = "daemon"))]
+
 use std::{
     error::Error,
     fmt::Display,
