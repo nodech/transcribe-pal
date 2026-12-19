@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use thiserror::Error;
-use tracing::{debug, error, instrument, trace};
+use tracing::{debug, error, info, instrument, trace};
 
 use crate::shutdown::AtomicShutdown;
 
@@ -201,7 +201,7 @@ impl AtomicShutdown for SessionHandle {
 
     fn request_shutdown(&self) {
         if let Err(e) = self.lifecycle_tx.send(Message::Shutdown) {
-            println!("Failed to shutdown: {e}.");
+            error!("Failed to shutdown: {e}.");
         }
     }
 }
@@ -378,7 +378,7 @@ impl<T: AudioConsumer + Send + 'static> Session<T> {
                     self.subscribed.push(cb);
                 }
                 Message::Shutdown => {
-                    debug!("shutting down...");
+                    info!("shutting down audio::Session");
                     break;
                 }
                 Message::Error => {

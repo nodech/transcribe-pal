@@ -16,6 +16,7 @@ pub const PROJECT_NAME: &str = "transcribe-pal";
 
 mod audio;
 mod commands;
+mod events;
 mod format;
 mod lockfile;
 mod model;

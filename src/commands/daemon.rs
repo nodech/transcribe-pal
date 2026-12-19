@@ -9,6 +9,7 @@ use clap::Args;
 use tracing::{debug, instrument};
 
 use crate::audio;
+use crate::events::{EventCommandsBuilder, cmd_handler};
 use crate::lockfile::acquire_lock_file;
 
 use crate::commands::common::{
@@ -77,6 +78,14 @@ pub(crate) struct DaemonCommandArgs {
     /// Start transcribing on start
     #[arg(long, short)]
     play_on_start: bool,
+
+    /// Commands to execute on "playing"
+    #[arg(long)]
+    play_command: Vec<String>,
+
+    /// Commands to execute on "paused"
+    #[arg(long)]
+    pause_command: Vec<String>,
 }
 
 #[instrument(level = "info", name = "daemon", skip_all)]
@@ -98,6 +107,9 @@ pub(crate) fn run(
         #[cfg(feature = "tray")]
         no_tray,
         play_on_start,
+
+        play_command,
+        pause_command,
     } = cmd_args;
 
     let model_kind = ModelKind::from(model);
@@ -166,6 +178,18 @@ pub(crate) fn run(
     let session_handle = audio::Session::start(device_config, transcriber);
     let session_api = session_handle.api();
 
+    let mut event_commands = EventCommandsBuilder::new();
+
+    for play_cmd in play_command {
+        event_commands.on_play(cmd_handler(play_cmd));
+    }
+
+    for pause_cmd in pause_command {
+        event_commands.on_pause(cmd_handler(pause_cmd));
+    }
+
+    let events_handle = event_commands.start(session_api.clone());
+
     #[cfg(feature = "tray")]
     let tray_handle = (!no_tray)
         .then(|| tray::TranscribeTray::start(session_api.clone()))
@@ -184,6 +208,7 @@ pub(crate) fn run(
         shutdown.register(&sshutdown);
         shutdown.register(&session_handle);
         shutdown.register(&server_handle);
+        shutdown.register(&events_handle);
         #[cfg(feature = "tray")]
         if let Some(tray_handle) = tray_handle.as_ref() {
             shutdown.register(tray_handle);
@@ -201,6 +226,11 @@ pub(crate) fn run(
         .join()
         .expect("Failed to join thread")
         .map_err(|e| anyhow!("Daemon server failed: {:?}.", e))?;
+
+    events_handle
+        .join()
+        .expect("Failed to join thread")
+        .map_err(|e| anyhow!("Event handle server failed: {:?}", e))?;
 
     Ok(())
 }
