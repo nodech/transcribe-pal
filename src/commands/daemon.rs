@@ -29,6 +29,10 @@ use crate::server;
 use crate::tray;
 
 #[derive(Debug, Args)]
+#[command(after_help = concat!(
+    "Commands passed with --play-command or --pause-command run one at a time.\n",
+    "A long-running command delays later commands and daemon shutdown.",
+))]
 pub(crate) struct DaemonCommandArgs {
     /// Audio host on the system
     #[arg(long)]
