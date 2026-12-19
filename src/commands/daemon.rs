@@ -13,14 +13,14 @@ use crate::events::{EventCommandsBuilder, cmd_handler};
 use crate::lockfile::acquire_lock_file;
 
 use crate::commands::common::{
-    CommandModelKind, MultiWriterOptions, RuntimeDir, multi_writer,
+    CommandModelKind, MultiWriterOptions, RuntimeDir, init_model_store,
+    multi_writer,
 };
 
-use crate::model::{self, StoreDirectoryPath};
+use crate::model::StoreDirectoryPath;
 use crate::shutdown::{ShutdownAllController, SimpleShutdown};
 use crate::transcribe::{
-    self, MAX_SPEECH_END_DELAY_MS, MIN_SPEECH_END_DELAY_MS, ModelConfig,
-    ModelKind,
+    self, MAX_SPEECH_END_DELAY_MS, MIN_SPEECH_END_DELAY_MS, ModelKind,
 };
 
 use crate::server;
@@ -119,27 +119,14 @@ pub(crate) fn run(
     let model_kind = ModelKind::from(model);
 
     let store_dir = StoreDirectoryPath::from_opt_path(store_dir)?;
-    let model_manifests = model::load_manifests()?;
-    let manifest = model_manifests.get(model_kind.as_str()).ok_or(anyhow!(
-        "Model {} is not supported (No manifest).",
-        model_kind.as_str()
-    ))?;
-
-    let fs_backend = model::FSBackend::new();
-    let mut store = model::Store::new(store_dir, fs_backend);
-    let model_store = model::ModelStore::from_store(&mut store, manifest);
+    let model = init_model_store(store_dir, model_kind)?;
+    let model_config = model.audio_conig();
 
     let multi = multi_writer(MultiWriterOptions {
         stdout,
         #[cfg(feature = "wayland")]
         wtype,
     })?;
-
-    let model = ModelConfig::default()
-        .with_path_opt(Some(model_store.model_path()))
-        .with_kind(model_kind);
-
-    let model_config = model.audio_conig();
 
     debug!(model = ?model, model_audio_config = ?model_config,
         "model configs");
