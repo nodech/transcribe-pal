@@ -10,7 +10,7 @@ use tracing::{debug, instrument};
 
 use crate::audio;
 use crate::events::{EventCommandsBuilder, cmd_handler};
-use crate::lockfile::acquire_lock_file;
+use crate::lockfile::{LockFile, acquire_lock_file};
 
 use crate::commands::common::{
     CommandModelKind, MultiWriterOptions, RuntimeDir, init_model_store,
@@ -153,18 +153,8 @@ pub(crate) fn run(
         retry_config: audio::SessionRetryConfig::default(),
     };
 
-    let runtime_dir = RuntimeDir::new(sock_dir);
-
-    fs::create_dir_all(&runtime_dir)?;
-
-    let sock_file = runtime_dir.daemon_sock();
-    let lock_file = runtime_dir.daemon_lock();
-
-    let _lock = acquire_lock_file(&lock_file)?;
-
-    fs::remove_file(&sock_file).or_else(|e| {
-        if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) }
-    })?;
+    // Exit early if this fails.
+    let (sock_file, _guard) = setup_daemon_socket(sock_dir)?;
 
     let session_handle = audio::Session::start(device_config, transcriber);
     let session_api = session_handle.api();
@@ -224,4 +214,23 @@ pub(crate) fn run(
         .map_err(|e| anyhow!("Event handle server failed: {:?}", e))?;
 
     Ok(())
+}
+
+fn setup_daemon_socket(
+    sock_dir: Option<PathBuf>,
+) -> anyhow::Result<(PathBuf, LockFile)> {
+    let runtime_dir = RuntimeDir::new(sock_dir);
+
+    fs::create_dir_all(&runtime_dir)?;
+
+    let sock_file = runtime_dir.daemon_sock();
+    let lock_file = runtime_dir.daemon_lock();
+
+    let _lock = acquire_lock_file(&lock_file)?;
+
+    fs::remove_file(&sock_file).or_else(|e| {
+        if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) }
+    })?;
+
+    Ok((sock_file, _lock))
 }
